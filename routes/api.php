@@ -2,7 +2,7 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\AuthController; // Asegúrate de que esta línea exista y sea correcta
+use App\Http\Controllers\AuthController;
 
 /*
 |--------------------------------------------------------------------------
