@@ -32,6 +32,17 @@ return new class extends Migration
             $table->longText('payload');
             $table->integer('last_activity')->index();
         });
+
+        {
+    Schema::create('users', function (Blueprint $table) {
+        $table->id();
+        $table->string('nombre');
+        $table->string('correo')->unique();
+        $table->string('rol');
+        $table->string('password');
+        $table->timestamps();
+    });
+}
     }
 
     /**
