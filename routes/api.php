@@ -20,6 +20,11 @@ Route::get('/usuarios', function () {
 // Ruta para productos
 Route::get('/productos', [ProductoController::class, 'index']);
 
+//Ruta para actualizar Productos
+Route::prefix('productos')->group(function () {
+    // ... otras rutas ...
+    Route::put('/{id}', [ProductoController::class, 'update'])->name('productos.update');
+});
 
 // Si tienes una ruta para cerrar sesión (protegida)
 Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);

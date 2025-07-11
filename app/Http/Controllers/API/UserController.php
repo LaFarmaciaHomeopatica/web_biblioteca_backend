@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 class UserController extends Controller
 {
@@ -17,22 +18,35 @@ class UserController extends Controller
     // Crear nuevo usuario
     public function store(Request $request)
     {
-        $user = User::create([
-            'nombre' => $request->nombre,
-            'correo' => $request->correo,
-            'rol' => $request->rol,
-            'password' => bcrypt('password123')  // Contraseña predeterminada
-        ]);
+        // Validación
+        $request->validate([
+    'name' => 'required|string|max:255',
+    'email' => 'required|email|unique:users,email',
+    'password' => 'required|min:6',
+    'rol' => 'required|string',
+]);
 
-        return $user;
-    }
+        // Crear usuario con contraseña hasheada
+        $usuario = new User();
+    $usuario->name = $request->name;
+    $usuario->email = $request->email;
+    $usuario->password = Hash::make($request->password); // ← ¡IMPORTANTE!
+    $usuario->rol = $request->rol;
+    $usuario->save();
+
+    return response()->json($usuario);
+}
 
     // Actualizar usuario
     public function update(Request $request, $id)
     {
         $user = User::findOrFail($id);
-        $user->update($request->only(['nombre', 'correo', 'rol']));
-        return $user;
+        $user->update([
+            'name' => $request->name,
+            'email' => $request->email,
+            'rol' => $request->rol,
+        ]);
+        return response()->json($user);
     }
 
     // Eliminar usuario
