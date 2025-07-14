@@ -7,28 +7,27 @@ use App\Http\Controllers\API\ProductoController;
 use App\Http\Controllers\API\UserController;
 use App\Models\User;
 
-// Ruta para el login
+// Ruta de login
 Route::post('/login', [AuthController::class, 'login']);
 
-// Ruta para vista usuarios
+// Ruta de logout (restringida a usuarios autenticados)
+Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);
+
+// Ruta para obtener información del usuario autenticado
+Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
+    return $request->user();
+});
+
+// Rutas para usuarios
 Route::apiResource('usuarios', UserController::class);
 
+// Ruta adicional para obtener todos los usuarios
 Route::get('/usuarios', function () {
     return User::all();
 });
 
-// Ruta para productos
-Route::get('/productos', [ProductoController::class, 'index']);
-
-//Ruta para actualizar Productos
-Route::prefix('productos')->group(function () {
-    // ... otras rutas ...
-    Route::put('/{id}', [ProductoController::class, 'update'])->name('productos.update');
-});
-
-// Si tienes una ruta para cerrar sesión (protegida)
-Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);
-
-Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
-    return $request->user();
-});
+// Rutas para productos
+Route::get('/productos', [ProductoController::class, 'index']);           // Obtener todos
+Route::post('/productos', [ProductoController::class, 'store']);          // Crear nuevo
+Route::put('/productos/{id}', [ProductoController::class, 'update']);     // Actualizar
+Route::delete('/productos/{id}', [ProductoController::class, 'destroy']); // Eliminar

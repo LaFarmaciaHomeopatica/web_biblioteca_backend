@@ -9,13 +9,18 @@ class Producto extends Model
 {
     use HasFactory;
 
-    protected $fillable = [
-        'codigo',
-        'nombre',
-        'descripcion',
-        'categoria',
-        'dosificacion',
-        'vencimiento',
-        'registro',
-    ];
+protected $fillable = [
+    'codigo',
+    'nombre',
+    'descripcion',
+    'categoria',
+    'dosificacion',
+    'vencimiento',
+    'registro',
+    'indicaciones_contraindicaciones', // 👈 este es el que debes revisar
+    'marca',
+    'estado_registro',
+    'estado_producto'
+];
+
 }
