@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\API\ProductoController;
 use App\Http\Controllers\API\UserController;
+use App\Http\Controllers\Api\DocumentoController;
 use App\Models\User;
 
 // Ruta de login
@@ -24,6 +25,13 @@ Route::apiResource('usuarios', UserController::class);
 // Ruta adicional para obtener todos los usuarios
 Route::get('/usuarios', function () {
     return User::all();
+});
+
+Route::middleware('auth:sanctum')->group(function () {
+    // Rutas protegidas para documentos
+    Route::get('/documentos', [DocumentoController::class, 'index']);
+    Route::post('/documentos/upload', [DocumentoController::class, 'upload']);
+    Route::delete('/documentos/{id}', [DocumentoController::class, 'destroy']);
 });
 
 // Rutas para productos

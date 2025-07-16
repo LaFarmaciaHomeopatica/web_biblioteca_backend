@@ -13,17 +13,19 @@ return new class extends Migration
     {
         Schema::create('productos', function (Blueprint $table) {
             $table->id();
-            $table->string('codigo')->unique();
-            $table->string('nombre');
-            $table->text('descripcion');
-            $table->string('categoria');
-            $table->string('dosificacion');
-            $table->date('vencimiento');
-            $table->string('registro');
-            $table->string('indicaiones_contraindicaciones');
-            $table->string('marca');
-            $table->string('estado_registro');
-            $table->string('estado_producto');
+            $table->string('codigo')->unique(); // Código del producto
+            $table->string('nombre'); // Nombre del producto
+            $table->string('david'); // Nueva columna
+            $table->string('categoria'); // Categoría del producto
+            $table->string('laboratorio'); // Laboratorio
+            $table->string('registro_sanitario'); // Registro sanitario
+            $table->date('fecha_vencimiento'); // Fecha de vencimiento
+            $table->string('estado_registro'); // Estado del registro
+            $table->string('estado_producto'); // Estado del producto
+            $table->decimal('precio_publico', 10, 2); // Precio público
+            $table->decimal('precio_medico', 10, 2); // Precio médico
+            $table->decimal('iva', 5, 2); // IVA en porcentaje
+            $table->enum('formula_medica', ['RX', 'OTC']); // Formula Medica
             $table->timestamps();
         });
     }
