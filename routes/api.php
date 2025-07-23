@@ -32,6 +32,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/documentos', [DocumentoController::class, 'index']);
     Route::post('/documentos/upload', [DocumentoController::class, 'upload']);
     Route::delete('/documentos/{id}', [DocumentoController::class, 'destroy']);
+    Route::put('/documentos/{id}', [DocumentoController::class, 'update']);
 });
 
 // Rutas para productos

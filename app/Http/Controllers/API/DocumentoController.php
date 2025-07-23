@@ -10,19 +10,32 @@ use Illuminate\Support\Str;
 
 class DocumentoController extends Controller
 {
-    // Listar todos los documentos
-    public function index()
+    // ✅ Listar documentos con búsqueda y paginación
+    public function index(Request $request)
     {
-        $documentos = Documento::orderBy('fecha_subida', 'desc')->get();
-        return response()->json(['data' => $documentos]);
+        $perPage = 15; // Número de documentos por página
+        $query = Documento::orderBy('fecha_subida', 'desc');
+
+        // ✅ Si existe un parámetro de búsqueda, aplicar filtro
+        if ($request->has('search') && !empty($request->search)) {
+            $search = $request->search;
+
+            $query->where(function ($q) use ($search) {
+                $q->where('nombre', 'like', "%$search%")
+                  ->orWhereDate('fecha_subida', $this->convertDate($search));
+            });
+        }
+
+        // ✅ Retornar solo resultados filtrados con paginación correcta
+        return response()->json($query->paginate($perPage));
     }
 
-    // Subir documentos
+    // ✅ Subir documentos
     public function upload(Request $request)
     {
         $request->validate([
             'documentos' => 'required|array',
-            'documentos.*' => 'required|file|mimes:pdf|max:20480', // Máximo 20MB por archivo
+            'documentos.*' => 'required|file|mimes:pdf|max:20480',
         ]);
 
         $uploadedDocs = [];
@@ -48,17 +61,33 @@ class DocumentoController extends Controller
         ]);
     }
 
-    // Eliminar documento
+    // ✅ Eliminar documento
     public function destroy($id)
     {
         $documento = Documento::findOrFail($id);
-
-        // Eliminar el archivo físico
         Storage::disk('public')->delete($documento->ruta);
-
-        // Eliminar el registro de la base de datos
         $documento->delete();
-
         return response()->json(['message' => 'Documento eliminado correctamente']);
+    }
+
+    // ✅ Actualizar nombre
+    public function update(Request $request, $id)
+    {
+        $documento = Documento::findOrFail($id);
+        $validated = $request->validate([
+            'nombre' => 'required|string|max:255'
+        ]);
+        $documento->update($validated);
+        return response()->json($documento);
+    }
+
+    // ✅ Convertir fecha en formato dd/mm/yyyy a yyyy-mm-dd para búsqueda
+    private function convertDate($date)
+    {
+        $parts = explode('/', $date);
+        if (count($parts) === 3) {
+            return "{$parts[2]}-{$parts[1]}-{$parts[0]}";
+        }
+        return $date;
     }
 }
