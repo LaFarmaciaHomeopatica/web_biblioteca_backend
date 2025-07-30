@@ -51,3 +51,5 @@ Route::get('/productos/exportar', [ProductoController::class, 'exportarTodos']);
 Route::get('/productos-all', [ProductoController::class, 'getAll']);
 
 
+
+
