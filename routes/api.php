@@ -6,12 +6,17 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\API\ProductoController;
 use App\Http\Controllers\API\UserController;
 use App\Http\Controllers\Api\DocumentoController;
-use App\Models\User;
 
-// ✅ Ruta de login
+/*
+|--------------------------------------------------------------------------
+| API Routes
+|--------------------------------------------------------------------------
+|
+| Aquí es donde puedes registrar las rutas API para tu aplicación.
+*/
+
+// ✅ Rutas de autenticación
 Route::post('/login', [AuthController::class, 'login']);
-
-// ✅ Ruta de logout (solo para usuarios autenticados)
 Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);
 
 // ✅ Info del usuario autenticado
@@ -20,36 +25,32 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 });
 
 // ✅ Rutas para usuarios
-Route::apiResource('usuarios', UserController::class);
+Route::apiResource('usuarios', UserController::class)->except(['index']);
+Route::get('/usuarios', [UserController::class, 'index']);
 
-// ✅ Obtener todos los usuarios
-Route::get('/usuarios', function () {
-    return User::all();
-});
-
-// ✅ Documentos protegidos
+// ✅ Grupo de rutas protegidas
 Route::middleware('auth:sanctum')->group(function () {
+    // Documentos
+    Route::apiResource('documentos', DocumentoController::class)->except(['index', 'show']);
     Route::get('/documentos', [DocumentoController::class, 'index']);
     Route::post('/documentos/upload', [DocumentoController::class, 'upload']);
-    Route::delete('/documentos/{id}', [DocumentoController::class, 'destroy']);
-    Route::put('/documentos/{id}', [DocumentoController::class, 'update']);
+
+    // Productos - Import/Export
+    Route::post('/productos/import-excel', [ProductoController::class, 'importExcel']);
+    Route::post('/productos/import-preview', [ProductoController::class, 'previewImport']);
+    Route::put('/productos/import-confirm', [ProductoController::class, 'importConfirm']);
 });
 
-// ✅ Rutas para productos generales
-Route::get('/productos', [ProductoController::class, 'index']);              // Listar todos
-Route::post('/productos', [ProductoController::class, 'store']);            // Crear
-Route::put('/productos/{id}', [ProductoController::class, 'update']);       // Actualizar
-Route::delete('/productos/{id}', [ProductoController::class, 'destroy']);   // Eliminar
-
-// ✅ NUEVA RUTA: productos por laboratorio con paginación y búsqueda
+// ✅ Rutas públicas de productos
+Route::get('/productos', [ProductoController::class, 'index']);
 Route::get('/productos/laboratorio/{nombre}', [ProductoController::class, 'getByLaboratorio']);
-
-//RUTAS PARA EXPORTAR E IMPORTAR PRODUCTOS 
-
-Route::post('/productos/import-excel', [ProductoController::class, 'importExcel']);
 Route::get('/productos/exportar', [ProductoController::class, 'exportarTodos']);
 Route::get('/productos-all', [ProductoController::class, 'getAll']);
 
-
-
+// ✅ Rutas protegidas de productos (CRUD)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/productos', [ProductoController::class, 'store']);
+    Route::put('/productos/{id}', [ProductoController::class, 'update']);
+    Route::delete('/productos/{id}', [ProductoController::class, 'destroy']);
+});
 

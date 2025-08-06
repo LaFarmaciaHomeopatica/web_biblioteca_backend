@@ -9,6 +9,9 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Support\Facades\DB; 
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ProductoController extends Controller
 {
@@ -112,7 +115,7 @@ class ProductoController extends Controller
         return response()->json(['success' => true, 'message' => 'Producto eliminado correctamente']);
     }
 
-    // ✅ Importar productos desde Excel
+    // ✅ Importar productos desde Excel y sincronizar
  public function importExcel(Request $request)
 {
     if (!$request->hasFile('file')) {
@@ -130,12 +133,12 @@ class ProductoController extends Controller
         $codigosRepetidos = [];
 
         foreach ($rows as $index => $row) {
-            if ($index === 1) continue; // Saltar encabezado
+            if ($index === 1) continue; // Suponiendo que la fila 1 es el encabezado
 
-            $codigo = trim($row['A'] ?? '');
+            $codigo = isset($row['A']) ? trim($row['A']) : '';
 
-            if (empty($codigo)) {
-                $sinCodigo[] = $index + 1; // Guardar número de fila sin código
+            if ($codigo === '') {
+                $sinCodigo[] = $index;
                 continue;
             }
 
@@ -158,13 +161,81 @@ class ProductoController extends Controller
             ], 400);
         }
 
-        // Si todo está bien, volvemos a recorrer para importar
         foreach ($rows as $index => $row) {
-            if ($index === 1) continue; // Saltar encabezado
+            if ($index === 1) continue;
+
+            $codigo = isset($row['A']) ? trim($row['A']) : '';
+            if ($codigo === '') continue; // Seguridad adicional
+
+            $data = [
+                'codigo' => $codigo,
+                'nombre' => trim($row['B'] ?? ''),
+                'precio_publico' => $row['C'] ?? null,
+                'precio_medico' => $row['D'] ?? null,
+                'laboratorio' => trim($row['E'] ?? ''),
+                'categoria' => trim($row['F'] ?? ''),
+                'estado_producto' => trim($row['G'] ?? ''),
+                'iva' => $row['H'] ?? null,
+                'formula_medica' => trim($row['I'] ?? ''),
+                'registro_sanitario' => trim($row['J'] ?? ''),
+                'fecha_vencimiento' => $row['K'] ?? null,
+                'estado_registro' => trim($row['L'] ?? ''),
+                'david' => trim($row['M'] ?? ''),
+            ];
+
+            Producto::updateOrCreate(['codigo' => $codigo], $data);
+        }
+
+        Producto::whereNotIn('codigo', $excelCodigos)->delete();
+
+        return response()->json(['message' => 'Productos sincronizados correctamente'], 200);
+
+    } catch (\Exception $e) {
+        return response()->json(['error' => 'Error al procesar el archivo: ' . $e->getMessage()], 500);
+    }
+}
+
+
+    // ✅ Vista previa de importación
+ public function previewImport(Request $request)
+{
+    $request->validate([
+        'file' => 'required|mimes:xlsx,xls|max:5120'
+    ]);
+
+    try {
+        $file = $request->file('file');
+        $spreadsheet = IOFactory::load($file->getPathname());
+        $sheet = $spreadsheet->getActiveSheet();
+        $rows = $sheet->toArray(null, true, true, true);
+
+        $excelCodigos = [];
+        $productosNuevos = [];
+        $productosActualizar = [];
+        $errores = [];
+        $sinCodigo = [];
+
+        // Obtener productos existentes (solo los campos necesarios)
+        $productosExistentes = Producto::select([
+            'codigo', 'nombre', 'precio_publico', 'precio_medico', 
+            'laboratorio', 'categoria', 'estado_producto', 'iva',
+            'formula_medica', 'registro_sanitario', 'fecha_vencimiento',
+            'estado_registro', 'david'
+        ])->get()->keyBy('codigo');
+
+        foreach ($rows as $index => $row) {
+            if ($index === 1) continue; // Saltar encabezados
 
             $codigo = trim($row['A'] ?? '');
 
-            $data = [
+            if (empty($codigo)) {
+                $sinCodigo[] = $index;
+                continue;
+            }
+
+            $excelCodigos[] = $codigo;
+
+            $nuevoProducto = [
                 'codigo' => $codigo,
                 'nombre' => $row['B'] ?? null,
                 'precio_publico' => $row['C'] ?? null,
@@ -180,28 +251,181 @@ class ProductoController extends Controller
                 'david' => $row['M'] ?? null,
             ];
 
-            Producto::updateOrCreate(['codigo' => $codigo], $data);
+            if (isset($productosExistentes[$codigo])) {
+                $productoActual = $productosExistentes[$codigo]->toArray();
+                
+                // Eliminar campos nulos para comparación
+                $productoActual = array_filter($productoActual, function($value) {
+                    return !is_null($value);
+                });
+                
+                $nuevoProductoFiltrado = array_filter($nuevoProducto, function($value) {
+                    return !is_null($value);
+                });
+
+                // Comparación profunda de arrays
+                $diferencias = array_diff_assoc($nuevoProductoFiltrado, $productoActual);
+                
+                if (!empty($diferencias)) {
+                    $productosActualizar[] = [
+                        'codigo' => $codigo,
+                        'actual' => $productoActual,
+                        'nuevo' => $nuevoProducto,
+                        'campos_modificados' => array_keys($diferencias),
+                        'fila_excel' => $index
+                    ];
+                }
+            } else {
+                $productosNuevos[] = [
+                    'codigo' => $codigo,
+                    'datos' => $nuevoProducto,
+                    'fila_excel' => $index
+                ];
+            }
         }
 
-        // Eliminar productos que no están en el archivo
-        Producto::whereNotIn('codigo', $excelCodigos)->delete();
+        // Productos a eliminar (están en BD pero no en Excel)
+        $productosEliminar = Producto::select(['codigo', 'nombre', 'laboratorio'])
+                                   ->whereNotIn('codigo', $excelCodigos)
+                                   ->get()
+                                   ->map(function ($producto) {
+                                       return [
+                                           'codigo' => $producto->codigo,
+                                           'nombre' => $producto->nombre,
+                                           'laboratorio' => $producto->laboratorio,
+                                           'motivo' => 'No está en el archivo Excel'
+                                       ];
+                                   })
+                                   ->toArray();
 
-        return response()->json(['message' => 'Productos sincronizados correctamente'], 200);
+        if (!empty($sinCodigo)) {
+            $errores[] = [
+                'tipo' => 'sin_codigo',
+                'filas' => $sinCodigo,
+                'mensaje' => 'Filas sin código en el Excel: ' . implode(', ', $sinCodigo)
+            ];
+        }
+
+        return response()->json([
+            'crear' => $productosNuevos,
+            'actualizar' => $productosActualizar,
+            'eliminar' => $productosEliminar,
+            'errores' => $errores,
+            'metadata' => [
+                'total_nuevos' => count($productosNuevos),
+                'total_actualizar' => count($productosActualizar),
+                'total_eliminar' => count($productosEliminar),
+                'total_filas_excel' => count($rows) - 1,
+                'filas_procesadas' => count($excelCodigos),
+                'filas_con_errores' => count($sinCodigo)
+            ]
+        ]);
+
     } catch (\Exception $e) {
-        return response()->json(['error' => 'Error al procesar el archivo: ' . $e->getMessage()], 500);
+        \Log::error('Error en previewImport: '.$e->getMessage()."\n".$e->getTraceAsString());
+        return response()->json([
+            'error' => 'Error al procesar el archivo: '.$e->getMessage()
+        ], 500);
+    }
+}
+
+public function importConfirm(Request $request)
+{
+    $datos = $request->validate([
+        'crear' => 'array',
+        'actualizar' => 'array',
+        'eliminar' => 'array',
+    ]);
+
+    DB::beginTransaction();
+    try {
+        // Crear nuevos productos
+        foreach ($datos['crear'] as $productoNuevo) {
+            // Limpiar espacios y valores vacíos
+            $productoNuevo = array_map(function ($v) {
+                $v = trim($v);
+                return $v === '' ? null : $v;
+            }, $productoNuevo);
+
+            // Limpiar y validar fecha_vencimiento
+            if (isset($productoNuevo['fecha_vencimiento'])) {
+                $valor = trim($productoNuevo['fecha_vencimiento']);
+
+                // Si es '0', '', '0000-00-00', o una fecha inválida, poner null
+                if ($valor === '0' || $valor === '' || $valor === '0000-00-00' || !strtotime($valor)) {
+                    $productoNuevo['fecha_vencimiento'] = null;
+                } else {
+                    // Intentar convertir a formato Y-m-d
+                    try {
+                        $productoNuevo['fecha_vencimiento'] = \Carbon\Carbon::parse($valor)->format('Y-m-d');
+                    } catch (\Exception $e) {
+                        $productoNuevo['fecha_vencimiento'] = null;
+                    }
+                }
+            } else {
+                $productoNuevo['fecha_vencimiento'] = null;
+            }
+
+            Producto::create($productoNuevo);
+        }
+
+        // Actualizar productos existentes
+        foreach ($datos['actualizar'] as $productoActualizado) {
+            $producto = Producto::find($productoActualizado['id']);
+            if ($producto) {
+                // Limpiar espacios y valores vacíos
+                $productoActualizado = array_map(function ($v) {
+                    $v = trim($v);
+                    return $v === '' ? null : $v;
+                }, $productoActualizado);
+
+                // Limpiar y validar fecha_vencimiento
+                if (isset($productoActualizado['fecha_vencimiento'])) {
+                    $valor = trim($productoActualizado['fecha_vencimiento']);
+
+                    if ($valor === '0' || $valor === '' || $valor === '0000-00-00' || !strtotime($valor)) {
+                        $productoActualizado['fecha_vencimiento'] = null;
+                    } else {
+                        try {
+                            $productoActualizado['fecha_vencimiento'] = \Carbon\Carbon::parse($valor)->format('Y-m-d');
+                        } catch (\Exception $e) {
+                            $productoActualizado['fecha_vencimiento'] = null;
+                        }
+                    }
+                } else {
+                    $productoActualizado['fecha_vencimiento'] = null;
+                }
+
+                $producto->update($productoActualizado);
+            }
+        }
+
+        // Eliminar productos
+        foreach ($datos['eliminar'] as $id) {
+            Producto::where('id', $id)->delete();
+        }
+
+        DB::commit();
+
+        return response()->json(['mensaje' => 'Importación confirmada correctamente.']);
+    } catch (\Exception $e) {
+        DB::rollBack();
+        return response()->json([
+            'mensaje' => 'Error al confirmar la importación.',
+            'error' => $e->getMessage()
+        ], 500);
     }
 }
 
 
 
-    // ✅ Exportar todos los productos a Excel (sin paginación)
+    // ✅ Exportar productos a Excel
     public function exportarTodos(): StreamedResponse
     {
         $productos = Producto::all();
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
 
-        // Encabezados
         $headers = [
             'Código', 'Nombre', 'Precio Público', 'Precio Médico', 'Laboratorio',
             'Categoría', 'Estado Producto', 'IVA', 'Fórmula Médica',
@@ -209,7 +433,6 @@ class ProductoController extends Controller
         ];
         $sheet->fromArray($headers, null, 'A1');
 
-        // Datos
         $rowNumber = 2;
         foreach ($productos as $producto) {
             $sheet->fromArray([
@@ -237,18 +460,17 @@ class ProductoController extends Controller
         }, 'productos.xlsx');
     }
 
+    // ✅ Obtener todos sin paginación (uso interno)
     public function getAll(Request $request)
-{
-    $query = Producto::query();
+    {
+        $query = Producto::query();
 
-    if ($request->has('search') && $request->has('filterBy')) {
-        $search = $request->search;
-        $filterBy = $request->filterBy;
-        $query->where($filterBy, 'LIKE', "%{$search}%");
+        if ($request->has('search') && $request->has('filterBy')) {
+            $search = $request->search;
+            $filterBy = $request->filterBy;
+            $query->where($filterBy, 'LIKE', "%{$search}%");
+        }
+
+        return response()->json($query->get());
     }
-
-    return response()->json($query->get());
-}
-
-    
 }
