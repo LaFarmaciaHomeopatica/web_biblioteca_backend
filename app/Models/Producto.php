@@ -12,22 +12,21 @@ class Producto extends Model
     /**
      * ✅ Campos que se pueden asignar masivamente
      */
-    protected $fillable = [
-        'codigo',
-        'nombre',
-        'david',
-        'categoria',
-        'laboratorio',
-        'registro_sanitario',
-        'fecha_vencimiento',
-        'estado_registro',
-        'estado_producto',
-        'precio_publico',
-        'precio_medico',
-        'iva',
-        'formula_medica'
-    ];
-
+protected $fillable = [
+    'codigo',
+    'nombre',
+    'precio_publico',
+    'precio_medico',
+    'laboratorio',
+    'categoria',
+    'estado_producto',
+    'iva',
+    'formula_medica',
+    'registro_sanitario',
+    'fecha_vencimiento',
+    'estado_registro',
+    'david',
+];
     /**
      * ✅ Conversión automática de tipos
      */

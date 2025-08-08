@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Producto;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -116,7 +117,8 @@ class ProductoController extends Controller
     }
 
     // ✅ Importar productos desde Excel y sincronizar
- public function importExcel(Request $request)
+
+public function importExcel(Request $request)
 {
     if (!$request->hasFile('file')) {
         return response()->json(['error' => 'No se ha subido ningún archivo'], 400);
@@ -133,7 +135,7 @@ class ProductoController extends Controller
         $codigosRepetidos = [];
 
         foreach ($rows as $index => $row) {
-            if ($index === 1) continue; // Suponiendo que la fila 1 es el encabezado
+            if ($index === 1) continue;
 
             $codigo = isset($row['A']) ? trim($row['A']) : '';
 
@@ -165,7 +167,28 @@ class ProductoController extends Controller
             if ($index === 1) continue;
 
             $codigo = isset($row['A']) ? trim($row['A']) : '';
-            if ($codigo === '') continue; // Seguridad adicional
+            if ($codigo === '') continue;
+
+            // 👇 Procesamiento seguro de fecha
+            $fechaRaw = trim($row['K'] ?? '');
+            $fecha_vencimiento = null;
+
+            if (!empty($fechaRaw)) {
+                try {
+                    if (is_numeric($fechaRaw)) {
+                        // Fecha en formato Excel (número serial)
+                        $fecha_vencimiento = Date::excelToDateTimeObject($fechaRaw)->format('Y-m-d');
+                    } else {
+                        // Intentamos convertir texto a fecha
+                        $fecha = \DateTime::createFromFormat('Y-m-d', $fechaRaw);
+                        if ($fecha) {
+                            $fecha_vencimiento = $fecha->format('Y-m-d');
+                        }
+                    }
+                } catch (\Exception $e) {
+                    $fecha_vencimiento = null;
+                }
+            }
 
             $data = [
                 'codigo' => $codigo,
@@ -178,7 +201,7 @@ class ProductoController extends Controller
                 'iva' => $row['H'] ?? null,
                 'formula_medica' => trim($row['I'] ?? ''),
                 'registro_sanitario' => trim($row['J'] ?? ''),
-                'fecha_vencimiento' => $row['K'] ?? null,
+                'fecha_vencimiento' => $fecha_vencimiento,
                 'estado_registro' => trim($row['L'] ?? ''),
                 'david' => trim($row['M'] ?? ''),
             ];
@@ -191,9 +214,13 @@ class ProductoController extends Controller
         return response()->json(['message' => 'Productos sincronizados correctamente'], 200);
 
     } catch (\Exception $e) {
-        return response()->json(['error' => 'Error al procesar el archivo: ' . $e->getMessage()], 500);
+        return response()->json([
+            'error' => 'Error al procesar el archivo: ' . $e->getMessage(),
+            'linea' => $e->getLine(),
+        ], 500);
     }
 }
+
 
 
     // ✅ Vista previa de importación
@@ -339,77 +366,70 @@ public function importConfirm(Request $request)
 
     DB::beginTransaction();
     try {
-        // Crear nuevos productos
+        $creados = 0;
+        $actualizados = 0;
+        $eliminados = 0;
+
+        // CREAR productos nuevos
         foreach ($datos['crear'] as $productoNuevo) {
-            // Limpiar espacios y valores vacíos
             $productoNuevo = array_map(function ($v) {
-                $v = trim($v);
+                if (is_array($v)) return null;
+                if (is_string($v)) $v = trim($v);
                 return $v === '' ? null : $v;
             }, $productoNuevo);
 
-            // Limpiar y validar fecha_vencimiento
-            if (isset($productoNuevo['fecha_vencimiento'])) {
-                $valor = trim($productoNuevo['fecha_vencimiento']);
+            $productoNuevo['fecha_vencimiento'] = $this->limpiarFecha($productoNuevo['fecha_vencimiento'] ?? null);
 
-                // Si es '0', '', '0000-00-00', o una fecha inválida, poner null
-                if ($valor === '0' || $valor === '' || $valor === '0000-00-00' || !strtotime($valor)) {
-                    $productoNuevo['fecha_vencimiento'] = null;
-                } else {
-                    // Intentar convertir a formato Y-m-d
-                    try {
-                        $productoNuevo['fecha_vencimiento'] = \Carbon\Carbon::parse($valor)->format('Y-m-d');
-                    } catch (\Exception $e) {
-                        $productoNuevo['fecha_vencimiento'] = null;
-                    }
-                }
-            } else {
-                $productoNuevo['fecha_vencimiento'] = null;
+            // Solo crear si no existe ya un producto con ese código
+            if (!Producto::where('codigo', $productoNuevo['codigo'])->exists()) {
+                Producto::create($productoNuevo);
+                $creados++;
             }
-
-            Producto::create($productoNuevo);
         }
 
-        // Actualizar productos existentes
+        // ACTUALIZAR productos existentes
         foreach ($datos['actualizar'] as $productoActualizado) {
-            $producto = Producto::find($productoActualizado['id']);
+            $codigo = $productoActualizado['codigo'] ?? null;
+            if (!$codigo) continue;
+
+            $producto = Producto::where('codigo', $codigo)->first();
             if ($producto) {
-                // Limpiar espacios y valores vacíos
                 $productoActualizado = array_map(function ($v) {
-                    $v = trim($v);
+                    if (is_array($v)) return null;
+                    if (is_string($v)) $v = trim($v);
                     return $v === '' ? null : $v;
                 }, $productoActualizado);
 
-                // Limpiar y validar fecha_vencimiento
-                if (isset($productoActualizado['fecha_vencimiento'])) {
-                    $valor = trim($productoActualizado['fecha_vencimiento']);
+                $productoActualizado['fecha_vencimiento'] = $this->limpiarFecha($productoActualizado['fecha_vencimiento'] ?? null);
 
-                    if ($valor === '0' || $valor === '' || $valor === '0000-00-00' || !strtotime($valor)) {
-                        $productoActualizado['fecha_vencimiento'] = null;
-                    } else {
-                        try {
-                            $productoActualizado['fecha_vencimiento'] = \Carbon\Carbon::parse($valor)->format('Y-m-d');
-                        } catch (\Exception $e) {
-                            $productoActualizado['fecha_vencimiento'] = null;
-                        }
-                    }
-                } else {
-                    $productoActualizado['fecha_vencimiento'] = null;
-                }
+                unset($productoActualizado['id']); // Evita error por campo no permitido
 
                 $producto->update($productoActualizado);
+                $actualizados++;
             }
         }
 
-        // Eliminar productos
-        foreach ($datos['eliminar'] as $id) {
-            Producto::where('id', $id)->delete();
+        // ELIMINAR productos por código
+        foreach ($datos['eliminar'] as $item) {
+            $codigo = is_array($item) ? $item['codigo'] ?? null : $item;
+            if ($codigo) {
+                $eliminado = Producto::where('codigo', $codigo)->delete();
+                $eliminados += $eliminado;
+            }
         }
 
         DB::commit();
 
-        return response()->json(['mensaje' => 'Importación confirmada correctamente.']);
+        return response()->json([
+            'mensaje' => 'Importación confirmada correctamente.',
+            'creados' => $creados,
+            'actualizados' => $actualizados,
+            'eliminados' => $eliminados
+        ]);
+
     } catch (\Exception $e) {
         DB::rollBack();
+        \Log::error("Error en importConfirm: " . $e->getMessage());
         return response()->json([
             'mensaje' => 'Error al confirmar la importación.',
             'error' => $e->getMessage()
@@ -418,6 +438,21 @@ public function importConfirm(Request $request)
 }
 
 
+// ✅ Función auxiliar
+private function limpiarFecha($valor)
+{
+    if (is_array($valor)) return null;
+
+    if ($valor === '0' || $valor === '' || $valor === '0000-00-00' || !strtotime($valor)) {
+        return null;
+    }
+
+    try {
+        return \Carbon\Carbon::parse($valor)->format('Y-m-d');
+    } catch (\Exception $e) {
+        return null;
+    }
+}
 
     // ✅ Exportar productos a Excel
     public function exportarTodos(): StreamedResponse
