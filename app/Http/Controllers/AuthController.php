@@ -40,11 +40,9 @@ class AuthController extends Controller
         return response()->json(['message' => 'Credenciales inválidas'], 401);
     }
 
-    public function logout(Request $request)
-    {
-        // Revoca el token actual
-        $request->user()->currentAccessToken()->delete();
-
-        return response()->json(['message' => 'Sesión cerrada correctamente']);
-    }
+public function logout(Request $request)
+{
+    $request->user()->tokens()->delete();
+    return response()->json(['message' => 'Sesión cerrada correctamente']);
+}
 }

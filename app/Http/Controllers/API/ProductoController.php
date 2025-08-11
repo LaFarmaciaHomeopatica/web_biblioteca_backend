@@ -19,7 +19,7 @@ class ProductoController extends Controller
     // ✅ Listar productos con paginación y búsqueda
     public function index(Request $request)
     {
-        $perPage = $request->input('per_page', 15);
+        $perPage = $request->input('per_page', 12);
         $search = $request->input('search');
         $filterBy = $request->input('filterBy', 'nombre');
 
@@ -65,21 +65,24 @@ class ProductoController extends Controller
     }
 
     // ✅ Buscar por laboratorio
-    public function getByLaboratorio(Request $request, $nombre)
-    {
-        $perPage = $request->input('per_page', 12);
-        $search = $request->input('search');
+public function getByLaboratorio(Request $request, $nombre)
+{
+    $perPage = $request->input('per_page', 12);
+    $search = $request->input('search');
 
-        $query = Producto::where('laboratorio', 'LIKE', "%{$nombre}%");
+    $nombre = strtolower(trim($nombre));
 
-        if (!empty($search)) {
-            $query->where('nombre', 'LIKE', "%{$search}%");
-        }
+    $query = Producto::whereRaw('LOWER(TRIM(laboratorio)) LIKE ?', ["%{$nombre}%"]);
 
-        $productos = $query->orderBy('id', 'desc')->paginate($perPage);
-
-        return response()->json($productos);
+    if (!empty($search)) {
+        $search = strtolower(trim($search));
+        $query->whereRaw('LOWER(nombre) LIKE ?', ["%{$search}%"]);
     }
+
+    $productos = $query->orderBy('id', 'desc')->paginate($perPage);
+
+    return response()->json($productos);
+}
 
     // ✅ Actualizar producto
     public function update(Request $request, $id)

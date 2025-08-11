@@ -34,6 +34,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('documentos', DocumentoController::class)->except(['index', 'show']);
     Route::get('/documentos', [DocumentoController::class, 'index']);
     Route::post('/documentos/upload', [DocumentoController::class, 'upload']);
+    
 
     // Productos - Import/Export
     Route::post('/productos/import-excel', [ProductoController::class, 'importExcel']);
