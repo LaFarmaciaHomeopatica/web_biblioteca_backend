@@ -17,28 +17,48 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class ProductoController extends Controller
 {
     // ✅ Listar productos con paginación y búsqueda
-    public function index(Request $request)
-    {
-        $perPage = $request->input('per_page', 12);
-        $search = $request->input('search');
-        $filterBy = $request->input('filterBy', 'nombre');
+public function index(Request $request)
+{
+    // Validación de parámetros (actualizada)
+    $validated = $request->validate([
+        'search' => 'nullable|string',
+        'filter_by' => 'nullable|in:nombre,codigo,categoria,laboratorio,precio_publico,precio_medico', // Añadido laboratorio
+        'per_page' => 'nullable|integer|min:1|max:100',
+        'page' => 'nullable|integer|min:1'
+    ]);
 
-        $query = Producto::query();
+    $perPage = $request->input('per_page', 12);
+    $search = $request->input('search', '');
+    $filterBy = $request->input('filter_by', 'nombre');
 
-        if (!empty($search)) {
-            $query->where(function ($q) use ($search, $filterBy) {
-                $allowedFilters = ['nombre', 'codigo', 'categoria', 'precio_publico', 'precio_medico'];
-                if (in_array($filterBy, $allowedFilters)) {
-                    $q->where($filterBy, 'LIKE', "%{$search}%");
-                } else {
-                    $q->where('nombre', 'LIKE', "%{$search}%");
+    $query = Producto::query();
+
+    if (!empty($search)) {
+        switch ($filterBy) {
+            case 'nombre':
+            case 'codigo':
+            case 'categoria':
+            case 'laboratorio': // Nuevo caso añadido
+                $query->where($filterBy, 'LIKE', "%{$search}%");
+                break;
+                
+            case 'precio_publico':
+            case 'precio_medico':
+                // Para precios, busca coincidencias exactas o convierte a número
+                if (is_numeric($search)) {
+                    $query->where($filterBy, '=', $search);
                 }
-            });
+                break;
+                
+            default:
+                $query->where('nombre', 'LIKE', "%{$search}%");
         }
-
-        $productos = $query->orderBy('id', 'desc')->paginate($perPage);
-        return response()->json($productos);
     }
+
+    $query->orderBy('nombre', 'asc');
+
+    return $query->paginate($perPage);
+}
 
     // ✅ Crear producto
     public function store(Request $request)

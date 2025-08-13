@@ -56,4 +56,5 @@ class UserController extends Controller
         $user->delete();
         return response()->json(['mensaje' => 'Usuario eliminado']);
     }
+    
 }
