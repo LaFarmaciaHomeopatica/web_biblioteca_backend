@@ -1,9 +1,10 @@
 <?php
 
-namespace App\Http\Controllers\API;
+namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Carbon\Carbon;
 use App\Models\Producto;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
@@ -58,6 +59,83 @@ public function index(Request $request)
     $query->orderBy('nombre', 'asc');
 
     return $query->paginate($perPage);
+}
+
+
+public function expiraciones(Request $request)
+{
+    $status = $request->query('status', 'proximos'); // 'proximos' | 'vencidos'
+    $dias   = (int) $request->query('dias', 30);
+
+    // Ajusta nombres de columnas si difieren en tu BD:
+    // asumo: productos(id, codigo, nombre, laboratorio, categoria, fecha_vencimiento, iva, precio_publico, precio_medico, formula_medica, estado_producto, estado_registro, registro_sanitario, david)
+    $q = Producto::query()
+        ->select([
+            'id',
+            'codigo',
+            'nombre',
+            'laboratorio',
+            'categoria',
+            'fecha_vencimiento',
+            'iva',
+            'precio_publico',
+            'precio_medico',
+            'formula_medica',
+            'estado_producto',
+            'estado_registro',
+            'registro_sanitario',
+            'david',
+        ])
+        ->whereNotNull('fecha_vencimiento');
+
+    $today = Carbon::today();
+
+    if ($status === 'vencidos') {
+        $q->whereDate('fecha_vencimiento', '<', $today);
+    } else {
+        $limit = $today->copy()->addDays(max(1, $dias));
+        $q->whereBetween('fecha_vencimiento', [$today, $limit]);
+    }
+
+    $rows = $q->orderBy('fecha_vencimiento', 'asc')
+              ->limit(2000) // evita respuestas gigantes
+              ->get();
+
+    $items = $rows->map(function ($p) use ($today) {
+        $fv = $p->fecha_vencimiento ? Carbon::parse($p->fecha_vencimiento) : null;
+        $diasRest = $fv ? $today->diffInDays($fv, false) : null; // negativo si ya venció
+
+        return [
+            'id'                 => $p->id,
+            'codigo'             => $p->codigo,
+            'nombre'             => $p->nombre,
+            'laboratorio'        => $p->laboratorio,
+            'categoria'          => $p->categoria,
+            'fecha_vencimiento'  => $fv ? $fv->toDateString() : null,
+            'estado'             => ($diasRest !== null && $diasRest < 0) ? 'vencidos' : 'proximos',
+            'dias_restantes'     => $diasRest,
+            // campos adicionales que tu front muestra en el modal
+            'precio_publico'     => $p->precio_publico,
+            'precio_medico'      => $p->precio_medico,
+            'iva'                => $p->iva,
+            'formula_medica'     => $p->formula_medica,
+            'estado_producto'    => $p->estado_producto,
+            'estado_registro'    => $p->estado_registro,
+            'registro_sanitario' => $p->registro_sanitario,
+            'david'              => $p->david,
+        ];
+    });
+
+    return response()->json($items);
+}
+
+/**
+ * Versión "admin". Por ahora delega al mismo cálculo.
+ * Si más adelante quieres incluir inactivos o más campos, aquí es el lugar.
+ */
+public function expiracionesAdmin(Request $request)
+{
+    return $this->expiraciones($request);
 }
 
     // ✅ Crear producto
