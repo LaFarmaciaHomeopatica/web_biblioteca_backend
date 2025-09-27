@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
 
 class DocumentoController extends Controller
 {
-    // ✅ Listar documentos con búsqueda y paginación
+    // ✅ Listar documentos con búsqueda y paginacion
     public function index(Request $request)
     {
         $perPage = 15; // Número de documentos por página
